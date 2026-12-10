@@ -1,0 +1,23 @@
+ADMIN
+ID:1000
+pass: admin1234
+
+
+"UPDATE customers SET email = $1 WHERE id = $2",
+["new@example.com", 42]
+
+
+const res = await client.query(`SELECT first_name, last_name 
+                                    FROM PERSON
+                                    WHERE login_id=1000 AND password='admin1234'`);
+    
+
+Fråga
+HUr mycket felhanteing?
+Kan det finnas patienter utan regresteringdatum
+Skapa konto?
+vad är skilladen mellan 4 och 7 //Är typ samma
+fråga 7?
+
+
+varchar(200) och varchar(50) splear inte jätte mycket roll, det ska vara rimligt
