@@ -30,17 +30,25 @@ try {
     await client.query("SET search_path TO health_center");
     let program = true;
     while(program) {
-        const {loginId, password} = await viewLogin();
+        //const {loginId, password} = await viewLogin();
+        let loginId = 2001;
+        let password = 'doktor123'
 
         const user = await client.query(`
                                         SELECT * 
                                         FROM Person
                                         LEFT JOIN Doctor ON Doctor.person = Person.person_id
+                                        LEFT JOIN Patient ON Patient.person = Person.person_id
                                         WHERE Person.login_id=$1 AND Person.password=$2 AND (Doctor.active IS NULL OR Doctor.active = true)`,
                                         [loginId, password]);
     
         if(user.rowCount === 1) {
-            console.log(`Welcome ${user.rows[0].first_name}!`);   
+            console.log(`Welcome ${user.rows[0].first_name}!`);  
+            let currDate = await client.query(`SELECT curr_date FROM Setting WHERE set_id = 1`);
+            let d = currDate.rows[0].curr_date;
+            console.log(`Today ${d.getFullYear()}-${d.getMonth()}-${d.getDay()}`);
+
+             
             let showMeny = true;
             while(showMeny) {
                 const choice = await viewMenyRole(user.rows[0].role);
@@ -74,6 +82,7 @@ try {
                                 break;
                             }
                             case 8: {
+                                await setCurrentDate();
                                 break;
                             }
                             case 9: {
@@ -97,15 +106,15 @@ try {
                                 break;
                             }
                             case 2: { 
-                                                
+                                await seeListOfAllUppcomingAppointmentsDoc(user.rows[0]);
                                 break; 
                             }   
                             case 3: {
-                               
+                                await seeListOfPatientMedicalRecords(user.rows[0])
                                 break;
                             }
                             case 4: {
-                               
+                                addMedicalRecord(user.rows[0]);
                                 break;
                             }
                             case 5: {
@@ -126,18 +135,22 @@ try {
                                 break;
                             }
                             case 2: { 
+                                await seeListOfDocSpec();
                                 break; 
                             }   
                             case 3: {
+                                await selectDoctorToBook(user.rows[0]);
                                 break;
                             }
                             case 4: {
+                                await seeAppointments(user.rows[0]);
                                 break;
                             }
                             case 5: {
                                 break;
                             }
                             case 6: {
+                                await seeDiagnosisAndPrescription(user.rows[0]);
                                 break;
                             } 
                             case 7: {
@@ -173,15 +186,79 @@ async function viewLogin() {
     console.log("------------------------------");
     console.log("   WELCOME TO HEALTH-CENTER");
     console.log("------------------------------");
-    console.log("LOGIN");
-    const loginId = await rl.question("ID: " + CYAN);
-    process.stdout.write(RESET); //färg
-    const password = await rl.question("PASSWORD: " + CYAN);
-    process.stdout.write(RESET); //färg
+    let ok = false;
+    while(!ok) {
+        console.log("1. LOGIN");
+        console.log("2. SIGN UP")
+        const choice = Number(await rl.question("CHOICE: " + CYAN));
+        process.stdout.write(RESET); //färg
+
+        if(choice === 1) {
+            const loginId = await rl.question("ID: " + CYAN);
+            process.stdout.write(RESET); //färg
+            const password = await rl.question("PASSWORD: " + CYAN);
+            process.stdout.write(RESET); //färg
+            ok = true;
+            return {loginId, password};
+        } else if(choice === 2) {
+
+            const medNum = await rl.question("Your medical number(9 digits): " + CYAN);
+            process.stdout.write(RESET); //färg
+
+            const firstName = await rl.question("First name: " + CYAN);
+            process.stdout.write(RESET); //färg
+
+            const lastName = await rl.question("Last name: " + CYAN);
+            process.stdout.write(RESET); //färg
+
+            const gender = await rl.question("Gender(M/F): " + CYAN);
+            process.stdout.write(RESET); //färg
+
+            const address = await rl.question("Address: " + CYAN);
+            process.stdout.write(RESET); //färg
+
+            const phone = await rl.question("Phone number(10 digits) " + CYAN);
+            process.stdout.write(RESET); //färg
+
+            const birth = await rl.question("Birth date(YYYY-MM-DD): " + CYAN);
+            process.stdout.write(RESET); //färg
+
+            const password = await rl.question("Password(min 8 char): " + CYAN);
+            process.stdout.write(RESET); //färg
+
+
+            try {
+                await client.query("BEGIN");
+                const resLoginId = await client.query(`SELECT MAX(login_id) + 1 AS next_id FROM Person WHERE role = 'patient'`);
+
+                let person = await client.query(`INSERT INTO PERSON(first_name, last_name, password, phone_number, role, login_id) values ($1, $2, $3, $4, $5, $6)
+                                RETURNING person_id`,
+                                [firstName, lastName, password,phone, "patient", resLoginId.rows[0].next_id]);
+
+                let currDate = await client.query(`SELECT curr_date FROM Setting WHERE set_id = 1`);
+
+                await client.query(`INSERT INTO PATIENT(person, patient_number, gender, address, birth_date, reg_date) values ($1, $2, $3, $4, $5, $6)`, 
+                                [person.rows[0].person_id, medNum, gender, address, birth, currDate.rows[0].curr_date]
+                )
+                await client.query("COMMIT");
+                console.log("Succesfully created a new patient!");
+                console.log(`Your login id will be: " ${resLoginId.rows[0].next_id}`)
+                console.log("");
+
+
+            } catch(err) {
+                await client.query("ROLLBACK");
+                console.log("ERROR: ", err);
+                
+            }
+        }
+
+    }
+   
+    
     console.log("");
 
 
-    return {loginId, password};
 
 }
 
@@ -199,7 +276,7 @@ async function viewMenyRole(role) {
         console.log("5: SEE LIST OF ALL UPCOMING APPOINTMENTS:"); //
         console.log("6: SEE ALL MEDIACAL RECORDS OF SPECIFIC PATIENT:");
         console.log("7: LIST OF PATIENTS MEDICAL INFORMATION:");
-        console.log("8: SET CURRENT DATE:");
+        console.log("8: SET CURRENT DATE:");//
         console.log("9: SET VISIT COST OF SPECIALIZATION:");
         console.log("10: STATISTICS:");
         console.log("11: LOG OUT:");
@@ -231,9 +308,9 @@ async function viewMenyRole(role) {
 
     } else if(role == "doctor") {
         console.log("1: DEFINE YOUR AVAILABILITY NEXT WEEK");
-        console.log("2: SEE LIST OF UPPCOMING APPOINTMENTS");
-        console.log("3. SEE PATIENT MEDICAL RECORDS");
-        console.log("4. ADD MEDICAL RECORD FOR APPOINTMENT(--COMPLETE THE APPOINTMENT--)");
+        console.log("2: SEE LIST OF UPPCOMING APPOINTMENTS");//
+        console.log("3. SEE PATIENT MEDICAL RECORDS"); //
+        console.log("4. ADD MEDICAL RECORD FOR APPOINTMENT(--COMPLETE THE APPOINTMENT--)"); //*
         console.log("5: CANCEL APPOINTMENT");
         console.log("6: LOG OUT:");
 
@@ -257,13 +334,13 @@ async function viewMenyRole(role) {
         }
     } else if(role == "patient") {
 
-        console.log("1: EDIT PERSONAL INFORMATION");//*
-        console.log("2: SEE LIST OF DOCTORS(--SEARCH--)");
-        console.log("3: SELECT DOCTOR TO BOOK");
-        console.log("4: SEE APPOINTMENTS");
+        console.log("1: EDIT PERSONAL INFORMATION");//
+        console.log("2: SEE LIST OF DOCTORS(--SEARCH SPEC--)");//
+        console.log("3: SELECT DOCTOR TO BOOK");//*
+        console.log("4: SEE APPOINTMENTS"); //
         console.log("5: CANCEL APPOINTMENT");
-        console.log("6: SEE DIAGNOSIS AND PRESCRIPTION");
-        console.log("7: LOG OUT:");
+        console.log("6: SEE DIAGNOSIS AND PRESCRIPTION"); //
+        console.log("7: LOG OUT:"); //
 
 
         while(!ok) {
@@ -403,12 +480,151 @@ async function seeListOfAllUppcomingAppointments() {
                                     ORDER BY Book.visit_date, Book.visit_time`);
     console.log(res.rows);
 }
+async function setCurrentDate() {
+    let curr = await client.query("SELECT curr_date FROM Setting WHERE set_id = 1");
+    console.log(`Current application date ${curr.rows[0].curr_date.toDateString()}`);
+
+    console.log("1. Set new date");
+    console.log("2. Reset to today");
+    let choice = Number(await rl.question("Choice: "));
+
+    if(choice === 1) {
+        let newDate = await rl.question("New date (YYYY-MM-DD): ");
+        await client.query("UPDATE Setting SET curr_date = $1 WHERE set_id = 1", [newDate]);
+        console.log("Succesfully updated current date")
+    } else if(choice === 2) {
+        await client.query("UPDATE Setting SET curr_date = CURRENT_DATE WHERE set_id = 1");
+        console.log("Succesfully updated current date")
+    } else {
+        console.log("Choice dont exist")
+    }
+}
 
 //DOCTOR
+async function seeListOfAllUppcomingAppointmentsDoc(user) {
+    const list = await client.query(`SELECT Person.first_name, Person.last_name, state, visit_date, visit_time, book_date, book_cost
+                                    FROM Book
+                                    INNER JOIN Patient ON Patient.patient_id = Book.patient
+                                    INNER JOIN Person ON Person.person_id = Patient.person
+                                    WHERE Book.doctor = $1 AND Book.state = 'booked'
+                                        AND Book.visit_date >= (SELECT curr_date FROM Setting WHERE set_id = 1)
+
+                                    ORDER BY Book.visit_date, Book.visit_time`,
+                                    [user.doctor_id])
+    if(list.rowCount != 0) {
+        console.log("Uppcoming appointments: ")
+        console.table(list.rows)
+
+    } else {
+        console.log("No uppcoming appointments")
+    }
+
+    const missing = await client.query(`SELECT Person.first_name, Person.last_name, state, visit_date, visit_time, book_date, book_cost
+                                        FROM Book
+                                        INNER JOIN Patient ON Patient.patient_id = Book.patient
+                                        INNER JOIN Person ON Person.person_id = Patient.person
+                                        WHERE Book.doctor = $1 AND Book.state = 'booked'
+                                            AND Book.visit_date < (SELECT curr_date FROM Setting WHERE set_id = 1)
+                                        ORDER BY Book.visit_date, Book.visit_time`,
+                                        [user.doctor_id])
+    if(missing.rowCount != 0) {
+        console.log("Dont forget to write journal to: ")
+    }
+    console.table(missing.rows);
+        
+}
+
+async function seeListOfPatientMedicalRecords(user) {
+    const listPatients = await client.query(`SELECT DISTINCT Patient.patient_id, Person.first_name, Person.last_name, Patient.patient_number
+                                            FROM Patient
+                                            INNER JOIN Person ON Person.person_id = Patient.person
+                                            INNER JOIN Book ON Book.patient = Patient.patient_id
+                                            WHERE Book.doctor = $1 AND Book.state <> 'cancelled'`,
+                                            [user.doctor_id]);
+    console.table(listPatients.rows);
+
+    console.log("Select patient ID to view medical records")
+    let choice = Number(await rl.question("CHOICE: " + CYAN));
+    process.stdout.write(RESET); //färg
+
+    let found = false;
+    for(let patient of listPatients.rows) {
+        if(patient.patient_id === choice) {
+            found = true;
+
+            const medical = await client.query(`SELECT to_char(Book.visit_date, 'YYYY-MM-DD') AS visit_date, to_char(Book.visit_time, 'HH24:MI') AS visit_time, 
+                                                DocPerson.first_name || ' ' || DocPerson.last_name AS doctor,
+                                                Journal.diagnosis, Journal.description, Prescription.medicine, Prescription.dose, Prescription.num_of_days
+                                                FROM Book
+                                                INNER JOIN Journal ON Journal.book = Book.book_id
+                                                INNER JOIN Doctor ON Doctor.doctor_id = book.doctor
+                                                INNER JOIN Person as docPerson ON docPerson.person_id = Doctor.person
+                                                LEFT JOIN Prescription ON Prescription.journal = Journal.journal_id
+                                                WHERE book.patient = $1`,
+                                                [choice])
+
+            
+            if(medical.rowCount === 0) {
+                console.log("No medical record found");
+                return;
+            }
+            for(let i =0; i<medical.rows.length; i++) {
+                let visitDate = medical.rows[i].visit_date ? medical.rows[i].visit_date : "-----";
+                let visitTime = medical.rows[i].visit_time ? medical.rows[i].visit_time : "-----";
+                let doctor = medical.rows[i].doctor ? medical.rows[i].doctor : "-----";
+                let diagnosis = medical.rows[i].diagnosis ? medical.rows[i].diagnosis : "-----";
+                let description = medical.rows[i].description ? medical.rows[i].description : "-----";
+                let medicine = medical.rows[i].medicine ? medical.rows[i].medicine : "-----";
+                let dose = medical.rows[i].dose ? medical.rows[i].dose : "-----";
+                let numOfDays = medical.rows[i].num_of_days ? medical.rows[i].num_of_days : "-----";
+                console.log("<--------------------->")
+
+                console.log("Visit date");
+                console.log(visitDate + " " + visitTime);
+                console.log("")
+
+                console.log("Doctor");
+                console.log(doctor)
+                console.log("")
+
+                console.log("Diagnosis")
+                console.log(diagnosis);
+                console.log("")
+
+                console.log("Description");
+                console.log(description);
+                console.log("")
+
+                console.log("Medicine");
+                console.log(medicine);
+                console.log("")
+
+                console.log("Dose")
+                console.log(dose);
+                console.log("")
+
+                console.log("Number of days")
+                console.log(numOfDays);
+
+                console.log("<--------------------->")
+
+            }
+            break;
+            
+        }
+    }
+    if(!found) {
+        console.log("ERROR: No patient found")
+    }
+
+
+
+}
+
 
 //PATIENT
 async function editPersonalInfo(user) {
-    let currInfo = await client.query(`SELECT Person.first_name, Person.last_name, Person.phone_number, Patient.gender, Patient.address 
+    let currInfo = await client.query(`SELECT Person.first_name, Person.last_name, Person.phone_number, Patient.gender, Patient.address, Patient.patient_number, Patient.reg_date 
                                 FROM Person
                                 INNER JOIN Patient ON Patient.person = Person.person_id
                                 WHERE Person_id = $1`,
@@ -417,15 +633,19 @@ async function editPersonalInfo(user) {
     let info = [currInfo.rows[0].first_name, currInfo.rows[0].last_name, currInfo.rows[0].phone_number, currInfo.rows[0].gender,currInfo.rows[0].address];
     let ok = false;
     while(!ok) {
-        console.log("Personal info");
+        console.log("")
+        console.log("PERSONAL INFO");
         console.log(`First name: ${info[0]}`);
         console.log(`Last name: ${info[1]}`);
         console.log(`Phone: ${info[2]}`);
         console.log(`Gender: ${info[3]}`);
         console.log(`Address: ${info[4]}`);
+        console.log(`Medical number: ${currInfo.rows[0].patient_number}`);
+        console.log(`Register date: ${currInfo.rows[0].reg_date}`);
+
         console.log("");
 
-        console.log("Change options");
+        console.log("CHANGE OPTIONS");
         console.log("1. First name:");
         console.log("2. Last name:");
         console.log("3. Phone number:");
@@ -475,6 +695,166 @@ async function editPersonalInfo(user) {
         
     }
 }
+async function seeListOfDocSpec() {
+    const list = await client.query(`SELECT spec_id, name, spec_cost
+                                    FROM Specialization`);
+    console.log("LIST OF SPECIALIZATION");
+    console.log(list.rows);
+    let choice = Number(await rl.question("Select spec id to search doctors: "));
+
+    const listOfDoc = await client.query(`SELECT Doctor.doctor_id, Person.first_name, Person.last_name
+                                        FROM Person
+                                        INNER JOIN Doctor ON Doctor.person = Person.person_id
+                                        WHERE Doctor.spec = $1 AND Doctor.active = true`,
+                                        [choice]);
+    
+    if(listOfDoc.rowCount > 0) {
+        console.log("LIST OF DOCTORS");
+        console.log(listOfDoc.rows);
+
+    } else {
+        console.log("ERROR: No doctor available");
+    }
+
+
+}
+async function selectDoctorToBook(user) {
+    let curr = await client.query(`SELECT curr_date FROM Setting WHERE set_id = 1`)
+    const currDate = curr.rows[0].curr_date;
+    console.log(`Current date: ${currDate.toDateString()}`);
+
+    if (currDate.getDay() !== 5) {
+        console.log("Booking is only open on fridays.");
+    } else {
+        let docId = Number(await rl.question("Select doc id(see option 2): "));
+
+        const doc = await client.query(`SELECT doctor_id FROM Doctor WHERE doctor_id = $1 AND active = true`, [docId])
+        if(doc.rowCount === 0) {
+            console.log("ERROR: No active doctor with that id")
+            return;
+        }
+
+        const freeSlots = await client.query(`
+                                            SELECT to_char(slot_date, 'YYYY-MM-DD') AS slot_date, 
+                                            to_char(slot_time, 'HH24:MI') AS slot_time
+                                            
+                                            FROM (
+                                                SELECT curr_date + n AS slot_date, slot_time
+                                                FROM Setting, generate_series(3,7) AS n,
+                                                (VALUES(time '09:00'), (time '09:30'), (time '10:00'), (time '10:30')) AS t(slot_time)
+                                                WHERE set_id = 1
+
+                                                EXCEPT 
+                                                -- Minus tider läkaren inte är tillgänglig
+                                                SELECT slot_date, slot_time
+                                                FROM Unavailable_slot
+                                                WHERE doctor = $1
+
+                                                EXCEPT
+                                                -- Minus tider som redan är bokade
+                                                SELECT visit_date, visit_time
+                                                FROM Book
+                                                WHERE doctor = $1 AND state <> 'cancelled'
+
+                                            ) AS free ORDER BY 1, 2`,
+                                            [docId]);
+        if(freeSlots.rowCount === 0) {
+            console.log("No free slots next week for this doctor");
+            return;
+        }                                   
+    
+        console.log("ALL AVAILABLE BOOKING DATES:");
+        for(let i = 0; i<freeSlots.rows.length; i++) {
+            console.log(`ID:${i+1}, ${freeSlots.rows[i].slot_date}, ${freeSlots.rows[i].slot_time}`)
+        }
+
+        let choiceBook = Number(await rl.question("Select ID to book: "));
+        const book = freeSlots.rows[choiceBook - 1];
+        if(!book) {
+            console.log("ERROR: Id does not exist");
+            return;
+        }
+
+        const confirm = await rl.question(`Book ${book.slot_date} ${book.slot_time}? (y/n): `)
+        if(confirm.toLocaleLowerCase() !== "y") {
+            console.log("Booking cancelled");
+            return;
+        }
+
+        const userPatient = await client.query(`SELECT patient_id FROM Patient WHERE person = $1`, [user.person_id]);
+        const specId = await client.query(`SELECT spec FROM Doctor WHERE doctor_id = $1`,
+            [docId]
+        );
+        const specCost = await client.query(`SELECT spec_cost FROM Specialization WHERE spec_id = $1`,
+            [specId.rows[0].spec]
+        )
+
+        
+        await client.query(`INSERT INTO Book(patient, doctor, state, visit_date, visit_time, book_date, book_cost) values($1, $2, 'booked', $3, $4, 
+            (SELECT curr_date FROM Setting WHERE set_id = 1) + LOCALTIME, $5)`, 
+            [userPatient.rows[0].patient_id, docId, book.slot_date, book.slot_time, specCost.rows[0].spec_cost])
+
+        console.log(`Succesfully booked ${book.slot_date} ${book.slot_time}`)
+    }
+
+}
+async function seeAppointments(user) {
+    console.log(user);
+    const list = await client.query(`SELECT Person.first_name, Person.last_name, state, visit_date, visit_time, book_date, book_cost, name
+                                    FROM Book
+                                    INNER JOIN Doctor ON Doctor.doctor_id = Book.doctor
+                                    INNER JOIN Person ON Person.person_id = Doctor.person
+                                    INNER JOIN Specialization ON Specialization.spec_id = Doctor.spec
+                                    WHERE Book.patient = $1`,
+                                    [user.patient_id]);
+
+    console.log("APPOINTMENTS:")
+    for(let book of list.rows) {
+        console.log(`Date: ${book.visit_date.getMonth()}-${book.visit_date.getDay()}-${book.visit_date.getYear()} ${book.visit_time} \nDoctor: ${book.first_name} ${book.last_name} \nCost: ${book.book_cost} \nType: ${book.name} \nState: ${book.state}`)
+
+        console.log("");
+    }
+
+
+}
+
+async function seeDiagnosisAndPrescription(user) {
+    //HC-P8 See the diagnosis and prescription for each previous appointment. (The description is only shown to doctors and admin.)
+    const bookingList = await client.query(`SELECT book_id, state, visit_date, visit_time, book_date
+                                            FROM Book
+                                            WHERE Book.patient = $1`,
+                                            [user.patient_id]);
+
+    if(bookingList.rowCount === 0) {
+        console.log("No bookings");
+        return;
+    }
+
+    let diaPreslist = [];
+    for(let book of bookingList.rows) {
+        if(book.state === "completed") {
+            const j= await client.query(`SELECT Journal.diagnosis, Prescription.medicine, Prescription.dose, Prescription.num_of_days
+                                        FROM Journal
+                                        LEFT JOIN Prescription ON Prescription.journal = Journal.journal_id
+                                        WHERE Journal.book = $1`,
+                                        [book.book_id]) //LEFT JOIN för att alla journler har inte recept
+            diaPreslist.push(j.rows[0]);
+        }
+    }
+
+    if(diaPreslist.length === 0) {
+        console.log("No journal found, booking must be complete to see journal");
+        return;
+    } else {
+        for(let p of diaPreslist) {
+            console.log(`Diagnosis: ${p.diagnosis ? p.diagnosis : "----"}  \nMedicine: ${p.medicine ? p.medicine : "----"} \nDose: ${p.dose ? p.dose : "----"} \nNumber of days: ${p.num_of_days ? p.num_of_days : "----"}`)
+            console.log("");
+        }
+    }
+
+
+
+}
 
 
 /*
@@ -511,5 +891,5 @@ HC-P5 Select a doctor, see the doctor's free slots next week and book one of the
 HC-P6 See his/her appointments and their status.
 HC-P7 Cancel a future appointment, at the latest the day before. The slot becomes free again.
 HC-P8 See the diagnosis and prescription for each previous appointment. (The description is only shown to doctors and admin.)
-HC-P9 A patient cannot have two appointments at the same date and time.
+HC-P9 A patient cannot have two appointments at the same date and time. !!!!!!!!!!!!!!!!!!INTE GJORT, MÅSTE GÖRA
 */
